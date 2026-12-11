@@ -1,0 +1,79 @@
+name: pr
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest -q -n auto --cov --cov-report=term-missing
+
+  spec-checks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Routing and REQ-ID checks on changed specs
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          dirs=$(git diff --name-only "origin/$BASE_REF...HEAD" -- specs/ | cut -d/ -f1-2 | sort -u)
+          fail=0
+          for d in $dirs; do
+            [ -d "$d" ] || continue
+            if [ -f "$d/tasks.md" ]; then
+              scripts/check-routing.sh "$d" || fail=1
+              # REQ-ID coverage only once every task is ticked (draft spec PRs have no tests yet)
+              if ! grep -qE '^[[:space:]]*- \[ \]' "$d/tasks.md"; then
+                scripts/req-check.sh "$d" || fail=1
+              fi
+            fi
+          done
+          exit "$fail"
+
+  new-dependency-justification:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          changed=$(git diff --name-only "origin/$BASE_REF...HEAD" \
+            | grep -E '(^|/)(pyproject\.toml|requirements[^/]*\.txt)$' || true)
+          if [ -n "$changed" ] && ! printf '%s' "$PR_BODY" | grep -q '^## New dependencies'; then
+            echo "Dependency files changed: $changed"
+            echo "Add a '## New dependencies' section: name, why, and its PyPI link."
+            exit 1
+          fi
