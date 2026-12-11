@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Agent-agnostic locks. Work for Claude Code, Antigravity, and humans, in every
+# worktree (the lock files live in the shared git directory).
+#   spec-lock: spec artifacts are read-only during implementation (tasks.md ticks allowed)
+#   test-lock: tests are read-only during a bug fix, so the check can't be weakened
+gitdir="$(git rev-parse --git-common-dir)"
+staged=$(git diff --cached --name-only)
+if [ -f "$gitdir/spec-lock" ]; then
+  bad=$(printf '%s\n' "$staged" \
+    | grep -E '^(specs/|intents/|\.specify/memory/constitution\.md$|AGENTS\.md$|CLAUDE\.md$)' \
+    | grep -vE '^specs/[^/]+/tasks\.md$' || true)
+  if [ -n "$bad" ]; then
+    echo "BLOCKED by spec lock: these files are read-only during implementation:" >&2
+    echo "$bad" >&2
+    echo "If the spec is wrong, STOP and hand back to the orchestrator (Neon). Fix it spec-first, then re-lock." >&2
+    exit 1
+  fi
+fi
+if [ -f "$gitdir/test-lock" ]; then
+  bad=$(printf '%s\n' "$staged" \
+    | grep -E '(^|/)(tests?/|conftest\.py$|test_[^/]*\.py$|[^/]*_test\.py$)' || true)
+  if [ -n "$bad" ]; then
+    echo "BLOCKED by test lock: tests are read-only during this fix:" >&2
+    echo "$bad" >&2
+    echo "Fix the code, not the test. If the test itself is wrong, STOP and report." >&2
+    exit 1
+  fi
+fi
+exit 0
