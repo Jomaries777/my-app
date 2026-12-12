@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Agent identity check (works for every agent). Reads .agent-identity.
+# A commit authored by the agent identity must carry valid trailers, for one of two lanes:
+#   Implementation:  Agent: claude-code/<model> | antigravity/<model>
+#                    Lane:  claude | antigravity          (must match the Agent)
+#                    Task:  <feature>/T<NNN>              (must be routed to that lane)
+#   Planning:        Agent: antigravity/<model> | claude-code/<model>
+#                    Lane:  planning
+#                    Approved-by: <Human Name <email>>    (the human who said "approved")
+#                    Only planning files: docs/, intents/, specs/, .specify/memory/
+# A commit with an Agent: trailer must be authored by the agent identity.
+# CI runs this same file for every PR commit (scripts/check-commit-identity.sh).
+root="$(git rev-parse --show-toplevel)"
+cfg="$root/.agent-identity"
+[ -f "$cfg" ] || exit 0
+idval() { sed -n "s/^[[:space:]]*$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}[[:space:]]*\$/\1/p" "$cfg" | tail -1; }
+AGENT_AUTHOR_NAME="$(idval AGENT_AUTHOR_NAME)"; AGENT_AUTHOR_EMAIL="$(idval AGENT_AUTHOR_EMAIL)"
+[ -n "$AGENT_AUTHOR_EMAIL" ] || exit 0
+author_email="${GIT_AUTHOR_EMAIL:-$(git var GIT_AUTHOR_IDENT | sed -E 's/.*<([^>]*)>.*/\1/')}"
+trailers=$(git interpret-trailers --parse "$1")
+agent=$(printf '%s\n' "$trailers"    | sed -n 's/^Agent: *//p'       | head -1)
+lane=$(printf '%s\n' "$trailers"     | sed -n 's/^Lane: *//p'        | head -1)
+task=$(printf '%s\n' "$trailers"     | sed -n 's/^Task: *//p'        | head -1)
+approver=$(printf '%s\n' "$trailers" | sed -n 's/^Approved-by: *//p' | head -1)
+fail() { echo "BLOCKED (agent identity): $1" >&2; exit 1; }
+if [ "$author_email" = "$AGENT_AUTHOR_EMAIL" ]; then
+  [ -n "$agent" ] && [ -n "$lane" ] || fail "agent commits need Agent: and Lane: trailers."
+  case "$agent" in claude-code/?*|antigravity/?*) ;; *) fail "Agent must be claude-code/<model> or antigravity/<model> (got '$agent')." ;; esac
+  if [ "$lane" = planning ]; then
+    printf '%s' "$approver" | grep -qE '^[^<>]+ <[^<>@]+@[^<>]+>$' \
+      || fail "planning commits need 'Approved-by: Human Name <email>' (the person who said \"approved\")."
+    case "$approver" in *"$AGENT_AUTHOR_EMAIL"*) fail "Approved-by must be a human, not the agent identity." ;; esac
+    files="${CHANGED_FILES-$(git diff --cached --name-only)}"
+    bad=$(printf '%s\n' "$files" | grep -v '^$' \
+      | grep -vE '^(docs/|intents/|specs/|\.specify/memory/)' || true)
+    [ -z "$bad" ] || fail "planning commits may only change docs/, intents/, specs/ or .specify/memory/. Not allowed: $(printf '%s' "$bad" | tr '\n' ' ')"
+    exit 0
+  fi
+  [ -n "$task" ] || fail "implementation commits need a Task: trailer."
+  case "$lane" in claude|antigravity) ;; *) fail "Lane must be claude, antigravity or planning (got '$lane')." ;; esac
+  case "$lane:$agent" in claude:claude-code/*|antigravity:antigravity/*) ;; *) fail "Agent '$agent' doesn't match lane '$lane'." ;; esac
+  printf '%s' "$task" | grep -qE '^[0-9]{3}-[A-Za-z0-9._-]+/T[0-9]{3}$' || fail "Task must look like 001-feature-name/T003 (got '$task')."
+  feature="${task%/*}"; tid="${task#*/}"; routing="$root/specs/$feature/routing.md"
+  if [ -f "$routing" ]; then
+    row=$(grep -E "^\|[[:space:]]*${tid}[[:space:]]*\|" "$routing" || true)
+    [ -n "$row" ] || fail "$tid is not in specs/$feature/routing.md."
+    routed=$(printf '%s' "$row" | head -1 | awk -F'|' '{gsub(/ /,"",$4); print tolower($4)}')
+    [ "$routed" = "$lane" ] || fail "$tid is routed to '$routed', not '$lane'."
+  fi
+elif [ -n "$agent" ]; then
+  fail "this commit has an Agent: trailer but is authored by '$author_email'. Commit with --author=\"$AGENT_AUTHOR_NAME <$AGENT_AUTHOR_EMAIL>\"."
+fi
+exit 0
