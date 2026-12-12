@@ -5,6 +5,7 @@
 | Rule files | constitution, `AGENTS.md`, `CLAUDE.md` | `.specify/memory/`, repo root | @Jomaries777 |
 | Skills | Spec Kit (agy) skills, Superpowers, our policy skills | `.agents/skills/`, plugin, `.claude/skills/` | @Jomaries777 |
 | Agents in Air | Antigravity (ACP), Claude Code (terminal) | `~/.jetbrains/acp.json`, Air **Agents** page | each developer |
+| Cloud agent | Claude Code GitHub Action (`@claude`; opens PRs as claude[bot]) | `.github/workflows/claude.yml`, secret `CLAUDE_CODE_OAUTH_TOKEN` | @Jomaries777 |
 | Presets | See "Air presets" below | Air **Manage Presets** | @Jomaries777 |
 | Routing | rubric (guide Step 18b), `scripts/check-routing.sh` | `scripts/` | @Jomaries777 |
 | Guardrails | `.githooks/pre-commit`, `.claude/hooks/guard.sh`, CI checks | repo | @Jomaries777 |
