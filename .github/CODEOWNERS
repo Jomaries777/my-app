@@ -1,11 +1,16 @@
-*                                   @yourname
-/intents/                           @yourname
-/specs/                             @yourname @yourname
-/.specify/memory/constitution.md    @yourname
-/AGENTS.md                          @yourname
-/CLAUDE.md                          @yourname
-/REVIEW.md                          @yourname
-/.claude/                           @yourname
-/.githooks/                         @yourname
-/scripts/                           @yourname
-/.github/                           @yourname
+*                                   @Jomaries777
+/intents/                           @Jomaries777
+/specs/                             @Jomaries777
+/.specify/                          @Jomaries777
+/.agents/                           @Jomaries777
+/AGENTS.md                          @Jomaries777
+/CLAUDE.md                          @Jomaries777
+/REVIEW.md                          @Jomaries777
+/.claude/                           @Jomaries777
+/.githooks/                         @Jomaries777
+/scripts/                           @Jomaries777
+/.github/                           @Jomaries777
+/evals/                             @Jomaries777
+/pyproject.toml                     @Jomaries777
+/Dockerfile                         @Jomaries777
+/skills/                            @Jomaries777

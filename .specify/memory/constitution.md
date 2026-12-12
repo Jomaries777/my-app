@@ -1,50 +1,124 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# PSEi Portfolio Advisor Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### 1. Python Stack & Code Quality
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+Tooling configuration in `pyproject.toml` and CI quality gates are fixed and non-negotiable (local developer shortcuts live in `AGENTS.md`):
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+- **Runtime & packaging:** Code MUST target Python `>=3.13` (pinned in `.python-version`) and use `uv` (`uv_build>=0.13.12,<0.14.0`) with `uv.lock` (`uv sync --frozen` in CI and Docker). Application code MUST live in `src/my_app/`; deterministic domain modules MUST live in `src/my_app/domain/`; tests MUST live in `tests/`.
+- **Linting & formatting (CI gate):** `ruff` (`target-version = "py313"`, `line-length = 100`, `select = ["E", "F", "W", "I", "B", "UP", "SIM"]`, `extend-exclude = [".specify", ".agents"]`) MUST pass with zero warnings: `uv run ruff check .` and `uv run ruff format --check .` MUST exit `0`.
+- **Strict static typing (CI gate):** `mypy` (`python_version = "3.13"`, `strict = true`, `enable_error_code = ["ignore-without-code"]`, `files = ["src", "tests"]`) MUST exit `0`. Every `# type: ignore[...]` suppression MUST carry an explicit mypy error code (machine-checked) and an inline rationale (reviewer-checked).
+- **Test & coverage gates (CI gate):** Tests MUST run under `pytest` (`testpaths = ["tests"]`, `addopts = "-ra"`), parallelized with `pytest-xdist` (`-n auto`) and measured with `pytest-cov` (`source = ["src"]`, `branch = true`). CI MUST enforce:
+  - `uv run pytest -q -n auto --cov=src/my_app --cov-branch --cov-fail-under=85 --cov-report=term-missing`
+  - Once `src/my_app/domain/` exists: `uv run pytest -q -n auto --cov=src/my_app/domain --cov-branch --cov-fail-under=95 --cov-report=term-missing`
+- **PR dependency justification:** Any PR modifying `pyproject.toml` or `uv.lock` MUST include a `## New dependencies` section in the PR description naming each added package, why it is needed, and its PyPI link (enforced by `.github/workflows/pr.yml` `new-dependency-justification`). Agent dependency-addition behavior lives in `AGENTS.md`.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### 2. Architecture & Deterministic Domain Purity (ADR-001 – ADR-013)
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+Every PR MUST conform to the accepted ADRs in `docs/decisions/` unless superseded by a newer accepted ADR:
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+1. **Market, fundamental & corporate-action data (`ADR-001`):** Fetch PSEi 30 constituents from `frames.pse.com.ph/indices`, company directory/sectors/`cmpy_id`, financial tables, dividends/rights, and filing links from `edge.pse.com.ph`, and multi-year historical EOD backfill/cross-check from `yfinance` (`PSEI.PS`, `*.PS` with `repair=True`). Upstream fetchers MUST be isolated behind typed Python `Protocol` interfaces, apply polite throttling and explicit unit-scaling parsing (PHP vs. thousands/millions/billions), and support audit-logged manual overrides in the UI. Paid market-data APIs and headless browsers (Playwright/Chromium) MUST NOT be introduced without a superseding ADR.
+2. **News ingestion & outage detection (`ADR-002`):** Implement `pse_edge`, `rss`, and `google_news_rss` (`en-PH` and `tl`) behind a typed `NewsSourceAdapter` protocol backed by a Firestore-configurable source/alias registry (editable in Settings UI) and a rolling 7-day normalized cache with best-effort article lead fetching. Tiered/quorum outage detection MUST mark news `UNVERIFIED` (blocking `BUY`) if Tier 1 (`pse_edge`) fails or enabled Tier 2 sources drop below quorum, and MUST surface a warning banner if a single secondary publisher fails.
+3. **GCP packaging, runtime & secrets (`ADR-003`, `ADR-013`):** Package Python 3.13 / `uv.lock` in a single slim multi-stage `Dockerfile` (non-root user, zero Node.js) targeting **`us-west1`**, with an Artifact Registry automatic cleanup policy configured in bootstrap. Cloud Run Service deploy config MUST set scale-to-zero (`min-instances=0`, `max-instances=1`, timeout `600s` per `ADR-007`/`ADR-008`) and least-privilege IAM for Firestore/GCS. GitHub Actions MUST authenticate via keyless Workload Identity Federation (WIF) and inject runtime secrets from GitHub Actions Secrets as Cloud Run env vars. Application code MUST NEVER log environment variables, secret strings, cookies, or auth headers. (Staging→production digest promotion is governed by `ADR-013` and `G7`.)
+4. **Web framework & responsive UI (`ADR-004`, `ADR-010`):** Serve stateless server-rendered HTML with **FastAPI** + **Jinja2** (autoescape enabled; `StrictUndefined` in dev/tests) + vendored **HTMX** + **Tailwind CSS** compiled via standalone CLI (zero Node.js / `package.json`). Financial and portfolio time-series charts MUST render via vendored **TradingView Lightweight Charts** fed by typed FastAPI JSON endpoints, re-initialized cleanly on `htmx:afterSwap` and `ResizeObserver`.
+5. **Authentication, sessions & internal endpoints (`ADR-005`):** All browser routes MUST enforce default-deny server-side Google OAuth2/OIDC (`authlib`, `openid email profile` scopes only), verifying `email_verified is True` and `email.lower() == ALLOWED_EMAIL.lower()`. Sessions MUST persist for 30 days in Firestore using SHA-256 hashed opaque tokens (`HttpOnly`, `Secure`, `SameSite=Lax` cookies), per-session CSRF verification on all state-changing browser routes, HTMX `401` + `HX-Redirect: /login` expiry handling, and one-click *"Log out all devices"*. Machine-triggered endpoints MUST be mounted under `/internal/*` and authenticate exclusively via Google-signed OIDC ID tokens (`google.oauth2.id_token.verify_oauth2_token`) validating signature, audience, and exact invoker service account (`scheduler-invoker`, `tasks-invoker`, `pubsub-invoker`).
+6. **Firestore data model, deterministic replay & GCS backups (`ADR-006`):** `trades`, `cashflows`, `corporate_actions`, `manual_overrides`, and append-only `audit_log` MUST serve as the source-of-truth ledger; `portfolio_state/current` and yearly `equity_snapshots/{YYYY}` MUST be derived exclusively via a pure, deterministic Python replay engine in `src/my_app/domain/` protected by optimistic `version` transactions/batches. Time-series and cache collections MUST use bucketed documents (`market_eod/{ticker}_{YYYY}`, `fundamentals/{ticker}`, `news_cache/{YYYY-MM-DD}`, `scans/{scan_id}` + `scans/latest`, `sessions/{token_hash}`), with serialization tests asserting serialized documents stay well under 1 MiB and a simulated full scan stays ≤ 500 Firestore reads. Paid Firestore TTL, PITR, and managed backups MUST NOT be enabled; expired data MUST be pruned app-side during daily scans, with rolling JSON ledger backups exported to the private `us-west1` GCS bucket (30-day lifecycle auto-delete) plus in-app JSON export.
+7. **Budget hard-stop & quota guardrails (`ADR-007`):** `GEMINI_API_KEY` MUST be provisioned inside a separate **billing-disabled** Google AI Studio project. App code MUST enforce Firestore daily/monthly call ceilings (scans, Gemini calls, emails, backtest sweeps) and the OIDC-authenticated `POST /internal/budget-alert` Pub/Sub soft cutoff (≥ 60% budget → `cutoff_active = True`). Any quota exhaustion, ceiling breach, or billing cutoff MUST fail closed: mark status `UNVERIFIED`, block all `BUY` recommendations, pause automated scans/Gemini/email, and keep holdings, stop-losses, and deterministic `SELL` warnings visible.
+8. **Scan execution & fail-safe PSE calendar (`ADR-008`):** 6:00 PM PHT (`0 18 * * 1-5`, `Asia/Manila`) scheduled scans MUST trigger via Cloud Scheduler and fire-and-forget manual re-scans via Cloud Tasks (`scan-queue`, `dispatchDeadline=600s`, `max_concurrent_dispatches=1`) targeting `POST /internal/scan`, guarded by a Firestore transactional lease lock (`scan_locks/active`) and `scheduled_email_sent_for_date` idempotency. PSE trading days MUST be computed via `holidays.financial_holidays("XPHS")` overlaid with Firestore `config/pse_calendar_overrides` (1-click Settings UI override) and optional PSE advisory check; missing EOD prices MUST NEVER silently be treated as a holiday and MUST fail safe to `STALE_DATA` blocking `BUY`.
+9. **Grounded Gemini classification (`ADR-009`):** Integrate the official `google-genai` SDK behind a typed `NewsClassifier` protocol with configurable primary/fallback free-tier models, `temperature=0.0`, versioned prompts (`PROMPT_VERSION`), and Google Search / web tools disabled. Prompts MUST NEVER include personal portfolio holdings, cash, trade sizes, or P&L — only public news/disclosures and public precomputed metrics. Implementations MUST conserve quota via 0-article deterministic `CLEAR` short-circuit (when news quorum passed), Firestore content-hash caching (bypassable via *"Force refresh news AI"*), and 5–8 stock micro-batching. Outputs MUST enforce Pydantic JSON Schema (`response_json_schema`) with `article_id`-indexed citations hydrated deterministically from Firestore plus deterministic catalyst-invariant and normalized numeric grounding checks in `src/my_app/domain/`; stocks failing verification MUST retry once individually before marking only that stock `UNVERIFIED`.
+10. **Daily email delivery (`ADR-011`):** Daily trading-day HTML + plain-text summaries MUST be sent via Resend HTTPS REST API (`httpx`, zero extra SDK) behind an `EmailSender` protocol using a revocable send-only `RESEND_API_KEY`. Scans MUST be persisted *before* sending email; email failures MUST retry at most twice and fail non-blockingly (log + UI warning banner, never rolling back a scan).
+11. **Historical backtesting (`ADR-012`):** Multi-year historical bundles and sweep artifacts (90-day GCS lifecycle) MUST be stored in `us-west1` GCS with lightweight summary/progress docs in Firestore (`backtest_runs/{run_id}`). Single-configuration backtests MUST execute inline in FastAPI (verified by a `< 2s` benchmark test on a 5-year, 30-stock synthetic fixture) and multi-parameter grid sweeps (≤ 200 combos/job) on an isolated **Cloud Run Job** (`backtest-worker`, sharing the same Docker image) using the exact same `src/my_app/domain/` engine as live scans. Every backtest/sweep UI view and artifact MUST display survivorship-bias, no-retroactive-news, and fundamental-coverage disclaimers plus an in-sample/out-of-sample split for sweeps.
+12. **Deterministic domain purity:** Trading rules (`BUY`/`HOLD`/`SELL`), DragonFi fee math (`0.295%` buy / `0.395%` sell), PSE tick/board-lot snapping, ratcheting trailing stops (`[7%, 10%]`), drawdown pause/resume (`8%`/`5%`), overnight gap-down fills, ledger replay, budget-guard math, and citation/numeric verifiers MUST live under `src/my_app/domain/` as pure, side-effect-free Python modules with zero network, Firestore, or web-framework imports (verified by an automated AST import-boundary test).
+13. **Operational SLOs (verified in staging and GCP monitoring, not PR diffs):** Total operating cost MUST remain **≤ PHP 500/month** (PHP 0/month baseline), Artifact Registry storage **< 0.5 GB**, and daily Firestore usage **< 1%** of Always-Free quotas. PRs verify the structural controls above; GCP Billing alerts, Pub/Sub cutoff, and staging checks monitor live adherence.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### 3. Testing & Verification Standards
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+- **Requirement & acceptance scenario IDs:** Every functional and non-functional requirement in `specs/<feature>/spec.md` MUST carry a unique sequential ID (`REQ-001`, `REQ-002`, ...), and every acceptance scenario MUST map to a `REQ-###` ID (or sequential `AC-###` ID verified alongside `REQ-###`). Every acceptance scenario MUST have at least one automated `pytest` test before the feature PR is ready for merge.
+- **Deterministic domain boundary suite & purity check:** Modules under `src/my_app/domain/` MUST have unit tests covering boundary cases (PSE tick boundaries, minimum board-lot downgrades, exact 15%/30% cap trims, 8%/5% drawdown hysteresis, overnight gap-down fills, stock splits/dividends/rights, financial unit-scale multipliers, and English/Tagalog numeric normalization), plus an automated AST import-boundary test (`tests/test_domain_purity.py`) rejecting forbidden imports (`fastapi`, `starlette`, `httpx`, `google`, `authlib`, `yfinance`, `feedparser`, `bs4`, `my_app.adapters`, `my_app.web`) inside `src/my_app/domain/`.
+- **Two-tier persistence testing (`ADR-006`):** Default `uv run pytest -q -n auto` MUST run 100% pure-Python against typed `InMemory*` fakes and recorded HTTP fixtures with zero live network calls, zero Java/Docker dependencies, and full `pytest-xdist` isolation. Starting with `Feature 002` (when Firestore repositories are introduced), repository contract tests MUST run against the official **Firestore Emulator** in CI so `InMemory*` and `Firestore*` implementations never diverge.
+- **Security, privacy & template safety tests:**
+  - Every protected browser route MUST have tests asserting `401`/redirect when unauthenticated, `403` for non-allowlisted emails, and rejection of missing or invalid CSRF tokens.
+  - Every `/internal/*` route MUST assert rejection of missing, invalid, wrong-audience, or wrong-service-account OIDC tokens.
+  - Log-sanitization tests MUST capture logs across auth, scan, and error flows and assert that env secrets, cookies, `Authorization` headers, and session tokens NEVER appear.
+  - Gemini prompt-builder tests MUST assert that personal holdings, buying power, trade sizes, and P&L NEVER appear in serialized prompt payloads.
+  - Every HTML route MUST render cleanly under Jinja2 `StrictUndefined`.
+- **External parser & prompt fixtures:** Every PSE Edge, `frames.pse.com.ph`, RSS, Google News parser and Gemini grounding verifier MUST be tested against saved anonymized HTML/XML/JSON fixtures covering malformed, empty, paywalled, and English + Tagalog catalyst/noise inputs.
+- **No silent test weakening:** No PR MAY add `@pytest.mark.skip`, `@pytest.mark.xfail`, or `# pragma: no cover` without an inline reason approved by the human owner (`G6`, `REVIEW.md` Pass 5).
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+### 4. Small-Change Exemption
+
+The spec-first change flow is governed by `G1` and `G2`. A change MAY bypass creating a new `specs/<feature>/` folder **only if ALL of the following objective criteria hold**:
+
+- The diff modifies **fewer than 3 non-generated files total** (including `tests/`); AND
+- Total changed lines are **≤ 50 non-blank lines** (insertions + deletions); AND
+- Zero dependencies are added or changed (`pyproject.toml` and `uv.lock` untouched); AND
+- It touches **none** of the protected boundaries or paths: public or `/internal/*` HTTP contracts, auth/CSRF/OIDC security boundaries, `src/my_app/domain/`, budget/quota guardrails, Firestore schemas, `docs/specs/`, or agent/harness/CI configuration (`AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `.specify/`, `.agents/`, `.claude/`, `.githooks/`, `scripts/`, `.github/`, `evals/`, `Dockerfile`).
+- A multi-file or behavioral feature MUST NOT be split across sequential exempt PRs to circumvent `G1`.
+
+Exempt changes MUST still satisfy `G4` (human merge review), `G6` (failing regression test first for bug fixes), and all CI `quality` checks.
+
+### 5. Living Specs (Core Domains)
+
+Feature specs under `specs/<feature>/` record point-in-time feature deltas. Long-lived system contracts spanning multiple roadmap features MUST be maintained as **living specs** in `docs/specs/` (created as each core domain is first implemented and referenced by feature `spec.md` files). Whenever a PR modifies code under a mapped domain path, the PR MUST either update the corresponding living spec in the same PR or include an explicit `Living spec: no contract change` justification in the PR description verified during review:
+
+| Living spec (`docs/specs/`) | Mapped source paths | Governing sources |
+|---|---|---|
+| `trading-rules.md` | `src/my_app/domain/trading*`, `sizing*`, `fees*`, `backtest*` | `docs/brief.md`, `ADR-012` |
+| `portfolio-ledger.md` | `src/my_app/domain/ledger*`, `src/my_app/portfolio/` | `ADR-006` |
+| `auth-security.md` | `src/my_app/auth/`, `/internal/*` routers | `ADR-005` |
+| `data-and-grounding.md` | `src/my_app/ingestion/`, `src/my_app/news/`, `src/my_app/domain/grounding*` | `ADR-001`, `ADR-002`, `ADR-008`, `ADR-009` |
+| `budget-guardrails.md` | `src/my_app/budget/`, `src/my_app/domain/budget*` | `ADR-007` |
+
+## Multi-Agent Orchestration & Definition of Done
+
+Operational executor behavior rules (local commands, staying in routed lane, test-first execution before ticking `[X]`, referencing REQ-IDs in test names/docstrings, commit `[T###][lane]` tagging, escalation after two verification failures, never running `--no-verify` or `scripts/lock.sh`, and asking before `uv add`) live exclusively in `AGENTS.md` (and Claude-specific lane rules in `CLAUDE.md`) and are not duplicated here.
+
+- **Orchestrator ownership:** **Neon** (Antigravity orchestrator preset `ORCH – Neon planner` in `docs/harness.md`) MUST exclusively own Phase 0, Spec Kit authoring (`intents/`, `specs/<feature>/spec.md`, `plan.md`, `tasks.md`, `routing.md`), `/speckit-converge`, and escalation triage.
+- **Complexity routing & attribution:** Every `T###` task in `specs/<feature>/tasks.md` MUST appear exactly once in `specs/<feature>/routing.md` with a complexity level (`C1`–`C4`) and lane (`antigravity` or `claude`), verified by `scripts/check-routing.sh`. All **`C3` and `C4`** tasks (e.g., auth/OIDC boundaries, `src/my_app/domain/` financial/replay/grounding/budget math, Firestore transactions) MUST route to **Claude Code (`claude` lane)**; `C1` and `C2` tasks route to `antigravity` (`claude` permitted for `C2` overflow). The human Tech Lead reviews and approves `routing.md` against the complexity rubric (`G4`) before enabling `spec-lock`. Implementation commits carry `[T###][lane]` attribution (`AGENTS.md`) so `REVIEW.md` Pass 8 can verify lane compliance.
+- **Cross-vendor review:** Every PR that does **not** qualify for the Section 4 Small-Change Exemption MUST be reviewed in a **fresh session** by the other vendor's agent against `REVIEW.md`: Antigravity-authored work by Claude Code (`REVIEW – Claude goldfish`), and Claude Code-authored work by a **fresh Antigravity session separate from the Neon planning session**. Review findings inform the human owner and are strictly advisory (`G5`).
+- **Parallel-lane prerequisite:** Parallel worktree lanes (`scripts/lane.sh`) MUST NOT be opened until Features `001` and `002` are merged to `main` (`docs/roadmap.md`).
+- **Definition of Done (Feature PR):** A feature PR is complete and ready for human merge (`G4`) only when ALL of the following hold:
+  1. **Converge clean:** `/speckit-converge` reports zero remaining unbuilt spec/plan requirements with file and test evidence per `REQ-###` (verified by the human owner), and every task in `specs/<feature>/tasks.md` is ticked `[X]`.
+  2. **Drift & review checks complete:** `scripts/check-routing.sh specs/<feature>` and `scripts/req-check.sh specs/<feature>` exit `0`; mapped living specs in `docs/specs/` are updated (or explicitly justified as no contract change); and fresh-session cross-vendor review against `REVIEW.md` is complete with every critical or major finding either resolved in code or explicitly waived by the human owner.
+  3. **CI quality gates green:** `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`, and `uv run pytest -q -n auto --cov=src/my_app --cov-branch --cov-fail-under=85 --cov-report=term-missing` (plus `--cov=src/my_app/domain --cov-branch --cov-fail-under=95` once `src/my_app/domain/` exists, Firestore Emulator contract tests from Feature `002+`, and `.github/workflows/evals.yml` on governance/harness changes per `G8`) all exit `0` in CI.
+
+## Delivery Governance
+
+Because this is a solo personal project (`docs/brief.md` line 6), the solo human author (`@Jomaries777`) exercises Product Owner, Tech Lead, Code Owner, and Release Manager checkpoints distinctly and exclusively operates `scripts/lock.sh`.
+
+- **G1 — Gated flow:** No `plan.md` is written without an accepted intent (`intents/`) and `spec.md`; no production code is written without human-approved `tasks.md` and `routing.md` (except qualifying Section 4 small changes).
+  - **Enforced by:** `scripts/check-routing.sh` in `.github/workflows/pr.yml` (`spec-checks` job), human approvals of `/intents/` and `/specs/` before enabling `spec-lock`, and `spec-lock` in `.githooks/pre-commit` + `.claude/hooks/guard.sh`; automated CI check verifying accepted intent/spec status before code PRs (pending: CI/CD foundation, Phase 4).
+
+- **G2 — Fixed scope:** Implementation never expands or alters scope; any discovered scope or requirement change stops implementation, hands back to Neon, and flows back through `spec.md` → `plan.md` → `tasks.md` + `routing.md` before coding resumes.
+  - **Enforced by:** Human activates `scripts/lock.sh spec-on` after approving `tasks.md` + `routing.md` and deactivates via `scripts/lock.sh spec-off` only after converge passes or on escalation. While active, `spec-lock` in `.githooks/pre-commit` (including ticks-only diff validation on `specs/*/tasks.md`) and `.claude/hooks/guard.sh` blocks edits to `specs/*` (except `tasks.md` `[X]` ticks), `intents/`, `.specify/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `scripts/`, `.githooks/`, `.claude/`, `.github/`, `evals/`, and `pyproject.toml`, backed by `REVIEW.md` Spec Compliance Pass 1.
+
+- **G3 — Traceability:** Every behavior change traces end-to-end: `intent → REQ-ID → task (T###) → commit → PR`.
+  - **Enforced by:** `scripts/req-check.sh` in `.github/workflows/pr.yml` (`spec-checks` job, verifying every `REQ-###` in `spec.md` is referenced in `tests/` and rejecting unknown `REQ-###` references in `tests/`), commit `[T###][lane]` attribution (`AGENTS.md`), and CI commit/PR-to-intent/task traceability check (pending: CI/CD foundation, Phase 4).
+
+- **G4 — Human approvals:** The Product Owner accepts intents and specs; the Tech Lead approves plans and `routing.md`; the Code Owner reviews and merges every PR to `main`; the Release Manager approves every production release.
+  - **Enforced by:** `.github/CODEOWNERS` (`@Jomaries777`), solo-owner PR-only merge workflow (human merge serves as the Code Owner checkpoint without GitHub self-approval deadlock or admin bypass), and manual human-triggered production promotion (`workflow_dispatch` on GitHub Free private repos, plus native GitHub branch protection on `main` and GitHub Environment `production` required-reviewer gate if/when the repository is public or on GitHub Pro; see `ADR-013`).
+
+- **G5 — Separation of duties:** No agent, bot, or automated identity may push directly to `main`, approve or merge PRs, approve or promote production releases, or bypass branch protection or git hooks.
+  - **Enforced by:** `.claude/hooks/guard.sh` (Claude Code; blocks `--no-verify`, `git commit -n`, `core.hooksPath` overrides, `scripts/lock.sh`, lock tampering, and direct pushes to `main`), `.githooks/pre-commit` (agent-agnostic local hook when `core.hooksPath=.githooks` is set), `REVIEW.md` (strictly advisory reviews), agent sessions never holding `main` merge or `production` promotion authority, and human-only `workflow_dispatch` / GitHub protection rules (`ADR-013`).
+
+- **G6 — Tests first:** Every bug fix starts with a failing automated regression test committed before touching production code; tests are never weakened, skipped, or deleted to make a change pass.
+  - **Enforced by:** On bug fixes, the failing regression test is committed first, then the human activates `scripts/lock.sh test-on` before production-code edits begin (and `scripts/lock.sh test-off` once passing). While active, `test-lock` in `.githooks/pre-commit` and `.claude/hooks/guard.sh` blocks edits to `tests/`, `conftest.py`, `test_*.py`, and `*_test.py`. Across all PRs, `.github/workflows/pr.yml` (`quality` job enforcing `--cov-fail-under=85` overall and `--cov-fail-under=95` on `src/my_app/domain/`) and `REVIEW.md` Pass 5 (*"Tests weakened, skipped, or deleted"*) detect coverage drops or unjustified `skip`/`xfail`/`pragma: no cover`.
+
+- **G7 — One path to production:** Every change ships exclusively through the CI/CD pipeline as one immutable container artifact (`uv` `Dockerfile` image digest in `us-west1` Artifact Registry), deployed to a scale-to-zero Cloud Run staging service/revision first, promoted to production only after Release Manager approval, with a tested Cloud Run traffic revision rollback (`ADR-013`).
+  - **Enforced by:** GitHub Actions staging→production deploy workflow with immutable image digest promotion, smoke-check gate on staging, explicit Release Manager promotion gate (`workflow_dispatch` / GitHub Environment `production` per `ADR-013`), and documented/tested Cloud Run revision rollback (pending: CI/CD foundation, Phase 4).
+
+- **G8 — Enforced, not just written:** Every PR-checkable constitutional invariant is backed by an automated hook, script, test, or CI check (operational SLOs are monitored in staging/GCP); any change to agent, governance, or build-gate configuration (`AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `.specify/`, `.agents/`, `.claude/`, `.githooks/`, `scripts/`, `.github/workflows/`, `pyproject.toml`, `Dockerfile`, `skills/`, routing rubric) must pass the eval suite in `evals/`.
+  - **Enforced by:** `.github/CODEOWNERS` on all harness/governance paths, `.githooks/pre-commit`, `.claude/hooks/guard.sh`, `.github/workflows/pr.yml` (`quality`, `spec-checks`, `new-dependency-justification`), and `.github/workflows/evals.yml` running `evals/check-harness.sh` immediately (plus Step 28 `evals/run.sh` once added after Feature `001`).
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+- **Supremacy & references:** This constitution supersedes ad-hoc practices for project architecture, testing, workflow, and delivery governance. Operational agent execution rules live in `AGENTS.md` and `CLAUDE.md`; review passes live in `REVIEW.md`.
+- **Amendment procedure:** Any amendment to `.specify/memory/constitution.md` MUST be proposed via PR with a clear rationale, reviewed and merged by the human owner (`G4`), and pass the `evals/` suite (`G8`). Whenever a new accepted ADR supersedes an accepted ADR in `docs/decisions/` and alters an invariant in Principle 2, the same PR (or immediate governance PR before implementation) MUST amend Principle 2.
+- **Versioning policy:** Constitution versions follow semantic versioning (`MAJOR.MINOR.PATCH`):
+  - **MAJOR:** Backward-incompatible principle removals, relaxations, or governance redefinitions.
+  - **MINOR:** New principles/sections added or materially expanded constraints.
+  - **PATCH:** Clarifications, wording refinements, typo fixes, or non-semantic updates.
+- **Compliance review:** Every PR and cross-vendor review MUST check compliance against this constitution (`REVIEW.md` Pass 4). Any temporary exception to a constitutional rule MUST be explicitly justified, time-bounded, and approved by the human owner.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12

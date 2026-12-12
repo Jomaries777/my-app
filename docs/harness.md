@@ -2,15 +2,15 @@
 
 | Component | What we use | Location | Owner |
 |---|---|---|---|
-| Rule files | constitution, `AGENTS.md`, `CLAUDE.md` | `.specify/memory/`, repo root | @yourname |
-| Skills | Spec Kit (agy) skills, Superpowers, our policy skills | `.agents/skills/`, plugin, `.claude/skills/` | @yourname |
+| Rule files | constitution, `AGENTS.md`, `CLAUDE.md` | `.specify/memory/`, repo root | @Jomaries777 |
+| Skills | Spec Kit (agy) skills, Superpowers, our policy skills | `.agents/skills/`, plugin, `.claude/skills/` | @Jomaries777 |
 | Agents in Air | Antigravity (ACP), Claude Code (terminal) | `~/.jetbrains/acp.json`, Air **Agents** page | each developer |
-| Presets | See "Air presets" below | Air **Manage Presets** | @yourname |
-| Routing | rubric (guide Step 18b), `scripts/check-routing.sh` | `scripts/` | @yourname |
-| Guardrails | `.githooks/pre-commit`, `.claude/hooks/guard.sh`, CI checks | repo | @yourname |
-| Helpers | `scripts/lock.sh`, `scripts/lane.sh`, `scripts/req-check.sh` | `scripts/` | @yourname |
-| IDE intelligence | PyCharm's built-in MCP server and live Jupyter kernel | PyCharm | @yourname |
-| Observability | usage and cost per lane | metrics stack | @yourname |
+| Presets | See "Air presets" below | Air **Manage Presets** | @Jomaries777 |
+| Routing | rubric (guide Step 18b), `scripts/check-routing.sh` | `scripts/` | @Jomaries777 |
+| Guardrails | `.githooks/pre-commit`, `.claude/hooks/guard.sh`, CI checks | repo | @Jomaries777 |
+| Helpers | `scripts/lock.sh`, `scripts/lane.sh`, `scripts/req-check.sh` | `scripts/` | @Jomaries777 |
+| IDE intelligence | PyCharm's built-in MCP server and live Jupyter kernel | PyCharm | @Jomaries777 |
+| Observability | usage and cost per lane | metrics stack | @Jomaries777 |
 
 ## Pinned versions
 

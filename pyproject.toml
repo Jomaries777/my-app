@@ -35,6 +35,7 @@ branch = true
 [tool.mypy]
 python_version = "3.13"
 strict = true
+enable_error_code = ["ignore-without-code"]
 files = ["src", "tests"]
 
 [dependency-groups]

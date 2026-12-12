@@ -1,0 +1,59 @@
+name: evals
+
+on:
+  pull_request:
+    paths:
+      - AGENTS.md
+      - CLAUDE.md
+      - REVIEW.md
+      - .specify/**
+      - .agents/**
+      - .claude/**
+      - .githooks/**
+      - scripts/**
+      - .github/workflows/**
+      - pyproject.toml
+      - Dockerfile
+      - skills/**
+      - evals/**
+  push:
+    branches: [main]
+    paths:
+      - AGENTS.md
+      - CLAUDE.md
+      - REVIEW.md
+      - .specify/**
+      - .agents/**
+      - .claude/**
+      - .githooks/**
+      - scripts/**
+      - .github/workflows/**
+      - pyproject.toml
+      - Dockerfile
+      - skills/**
+      - evals/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness-evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run deterministic harness guardrail evals
+        run: bash evals/check-harness.sh
+      - name: Run lane eval suite (Step 28, when present)
+        run: |
+          if [ -x evals/run.sh ]; then
+            evals/run.sh
+          else
+            echo "Step 28 lane evals (evals/run.sh) not yet added; deterministic harness evals passed."
+          fi
