@@ -24,3 +24,6 @@ htmlcov/
 
 # Backups written by bootstrap-project.sh
 *.bak.*
+
+# GitHub App private keys (keep them outside the repo; see scripts/push-as-agent.sh)
+*.pem
