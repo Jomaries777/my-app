@@ -9,7 +9,7 @@
 | Presets | See "Air presets" below | Air **Manage Presets** | @Jomaries777 |
 | Routing | rubric (guide Step 18b), `scripts/check-routing.sh` | `scripts/` | @Jomaries777 |
 | Guardrails | `.githooks/pre-commit`, `.claude/hooks/guard.sh`, CI checks | repo | @Jomaries777 |
-| Helpers | `scripts/lock.sh`, `scripts/lane.sh`, `scripts/req-check.sh` | `scripts/` | @Jomaries777 |
+| Helpers | `scripts/lock.sh`, `scripts/lane.sh`, `scripts/req-check.sh`, `scripts/push-as-agent.sh` (human pushes and opens PRs as the agent App) | `scripts/` | @Jomaries777 |
 | IDE intelligence | PyCharm's built-in MCP server and live Jupyter kernel | PyCharm | @Jomaries777 |
 | Observability | usage and cost per lane | metrics stack | @Jomaries777 |
 
