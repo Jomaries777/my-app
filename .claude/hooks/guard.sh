@@ -91,6 +91,20 @@ PY
   fi
 fi
 
+# 1b. Never change the git identity (agents commit only with --author from .agent-identity).
+#     Reading it (git config --get user.email) is fine; setting it is not.
+if [ -n "$cmd" ] && printf '%s' "$cmd" | grep -qE -- \
+  'config([[:space:]]+--(global|local|worktree|system))?[[:space:]]+user\.(name|email)[[:space:]]+[^-[:space:];&|]|-c[[:space:]]*user\.(name|email)=|GIT_(AUTHOR|COMMITTER)_(NAME|EMAIL)='; then
+  echo "BLOCKED: agents never change the git identity. Commit with --author from .agent-identity (see AGENTS.md, Commit identity)." >&2
+  exit 2
+fi
+
+# 1c. Harness files are changed by the human only (hooks, hook settings, identity, locks).
+case "$file" in
+  */.githooks/*|.githooks/*|*/.claude/hooks/*|.claude/hooks/*|*/.claude/settings.json|.claude/settings.json|*/.agent-identity|.agent-identity|*/scripts/lock.sh|scripts/lock.sh)
+    echo "BLOCKED: $file is part of the agent harness. Ask the human to change it." >&2; exit 2 ;;
+esac
+
 # 2. While the spec lock is on, spec/governance/enforcement artifacts are read-only (tasks.md ticks allowed).
 if [ -n "$file" ] && [ -f "$lock" ]; then
   case "$file" in
