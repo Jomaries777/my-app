@@ -1,0 +1,4 @@
+# Agent commit identity (guide Step 7e). No secrets. Read by .githooks/commit-msg,
+# scripts/check-commit-identity.sh and .claude/hooks/agent-identity.sh.
+AGENT_AUTHOR_NAME="jomaries777-agy[bot]"
+AGENT_AUTHOR_EMAIL="362205431+jomaries777-agy[bot]@users.noreply.github.com"
