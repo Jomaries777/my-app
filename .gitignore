@@ -18,7 +18,8 @@ htmlcov/
 .claude/settings.local.json
 
 # IDE / OS
-.idea/
+.idea/*
+!.idea/inspectionProfiles/
 .DS_Store
 
 # Backups written by bootstrap-project.sh

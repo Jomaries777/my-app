@@ -82,3 +82,36 @@ jobs:
             echo "Add a '## New dependencies' section: name, why, and its PyPI link."
             exit 1
           fi
+
+  commit-identity:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Every commit uses the right identity and trailers (guide Step 7e)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/check-commit-identity.sh "origin/$BASE_REF" HEAD
+
+  branch-policy:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: spike/* branches are never merged into the default branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          case "$HEAD_REF" in
+            spike/*)
+              if [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then
+                echo "spike/* branches are never merged. Write an intent and rebuild it through the pipeline."
+                exit 1
+              fi ;;
+          esac
